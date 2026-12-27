@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rozana</title>
+<meta name="claude:search" content="Rozana is a daily-use app in Roman Urdu with a to-do list, expense tracker, notes, habit tracker and backup. Data stays in the viewer's browser.">
+<style>
+:root{color-scheme:light;--bg:#eef5f4;--card:#fff;--ink:#12302e;--mute:#55706d;--line:#c9dcd9;--main:#00796b;--on:#fff;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1f1e;--card:#18302e;--ink:#e6f2f0;--mute:#9cbab6;--line:#2d4a47;--main:#4fc3b0;--on:#08201d}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1f1e;--card:#18302e;--ink:#e6f2f0;--mute:#9cbab6;--line:#2d4a47;--main:#4fc3b0;--on:#08201d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px 16px 96px}
+h1{font-size:30px;margin:4px 0}h2{font-size:18px;margin:20px 0 8px}
+p{margin:4px 0;color:var(--mute)}
+input,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}
+textarea{width:100%;min-height:100px}
+button{cursor:pointer}
+.go{background:var(--main);color:var(--on);border-color:var(--main);font-weight:600}
+.add{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}.add input{flex:1 1 130px}
+.row{display:flex;gap:10px;align-items:center;background:var(--card);padding:10px 12px;border-bottom:1px solid var(--line)}
+.row span{flex:1;overflow-wrap:anywhere;white-space:pre-wrap}
+.done span{text-decoration:line-through;color:var(--mute)}
+.row input[type=checkbox]{width:22px;height:22px;accent-color:var(--main)}
+.total{font-size:28px;font-weight:700;color:var(--main)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;border:0;border-radius:0;padding:14px 2px;font-size:13px;background:none}
+nav button[aria-current=page]{color:var(--main);font-weight:700;box-shadow:inset 0 3px var(--main)}
+/* liquid glass */
+:root{--card:rgba(255,255,255,.5);--line:rgba(255,255,255,.75);--bg:#dfe9ff;--ink:#10204a;--mute:#475579;--main:#3451d1;--on:#fff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--card:rgba(255,255,255,.09);--line:rgba(255,255,255,.2);--bg:#0b1030;--ink:#eef1ff;--mute:#b3bce0;--main:#9db0ff;--on:#0b1030}}
+:root[data-theme=dark]{--card:rgba(255,255,255,.09);--line:rgba(255,255,255,.2);--bg:#0b1030;--ink:#eef1ff;--mute:#b3bce0;--main:#9db0ff;--on:#0b1030}
+body{min-height:100vh;background:radial-gradient(circle at 10% 8%,rgba(0,200,220,.45),transparent 45%),radial-gradient(circle at 95% 35%,rgba(190,90,255,.4),transparent 45%),radial-gradient(circle at 30% 95%,rgba(255,110,160,.35),transparent 50%),var(--bg);background-attachment:fixed}
+.row,input,textarea,button,.total,nav{background:var(--card);border:1px solid var(--line);-webkit-backdrop-filter:blur(18px) saturate(170%);backdrop-filter:blur(18px) saturate(170%);box-shadow:inset 0 1px 0 var(--line),0 8px 24px rgba(20,20,80,.16)}
+.row{border-radius:20px;margin-bottom:10px;padding:14px}
+input,textarea,button{border-radius:16px}
+.go{background:var(--main);color:var(--on)}
+.total{border-radius:28px;padding:22px;font-size:40px}
+button:active{transform:scale(.96)}
+nav{left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));max-width:496px;margin:auto;border-radius:30px;padding:6px}
+nav button{box-shadow:none;border:0;background:none;border-radius:24px;-webkit-backdrop-filter:none;backdrop-filter:none}
+nav button[aria-current=page]{background:var(--card);box-shadow:inset 0 1px 0 var(--line),0 4px 14px rgba(20,20,80,.25)}
+main{padding-bottom:120px}
+nav button{min-width:0;font-size:12px;padding:14px 0}
+</style>
+</head>
+<body>
+<main id="v"></main>
+<nav id="n"></nav>
+<script>
+let D={tasks:[],spend:[],notes:[],habits:['Warzish','Parhai'].map(t=>({t,d:[]})),theme:''},tab='Aaj',msg='';
+const valid=x=>x&&['tasks','spend','notes','habits'].every(k=>Array.isArray(x[k]));
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const day=()=>ymd(new Date());
+try{const s=JSON.parse(localStorage.getItem('rozana'));
+if(valid(s))D=s;
+else if(s&&Array.isArray(s.t)&&Array.isArray(s.e)){
+D.tasks=s.t.map(x=>({t:x.n,ok:x.done}));
+D.spend=s.e.map(x=>({t:x.n,a:x.a,date:ymd(new Date(x.d))}))}
+}catch(e){}
+const save=()=>{try{localStorage.setItem('rozana',JSON.stringify(D));msg=''}catch(e){msg='Data save nahi ho saka. Backup copy kar lein.'}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const del=(k,i)=>`<button aria-label="Mitayein" onclick="rm('${k}',${i})">✕</button>`;
+const task=(t,i)=>`<div class="row ${t.ok?'done':''}"><input type="checkbox" aria-label="Mukammal" ${t.ok?'checked':''} onchange="D.tasks[${i}].ok=this.checked;draw(1)"><span>${esc(t.t)}${t.date?' ('+esc(t.date)+')':''}</span>${del('tasks',i)}</div>`;
+const habit=(h,i)=>`<div class="row"><input type="checkbox" aria-label="Aaj kiya" ${h.d.includes(day())?'checked':''} onchange="mark(${i},this.checked)"><span>${esc(h.t)}</span><small>${h.d.length} din</small>${del('habits',i)}</div>`;
+const sum=p=>D.spend.filter(s=>s.date.startsWith(p)).reduce((a,s)=>a+Number(s.a),0).toLocaleString('en-PK');
+const form=(k,h)=>`<form class="add" onsubmit="add(event,'${k}')">${h}<button class="go">Jama karein</button></form>`;
+const list=(a,f,e)=>a.length?a.map(f).join(''):`<p>${e}</p>`;
+const views={
+Aaj(){const due=D.tasks.map((t,i)=>[t,i]).filter(([t])=>!t.ok&&(!t.date||t.date<=day()));
+return `<h1>Rozana</h1><p>${new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}</p><h2>Aaj ka kharcha</h2><div class="total">Rs ${sum(day())}</div><h2>Baqi kaam</h2>${list(due,([t,i])=>task(t,i),'Aaj koi kaam baqi nahi. Naya kaam "Kaam" mein likhein.')}<h2>Aadatein</h2>${list(D.habits,habit,'Koi aadat nahi.')}<h2>Nayi aadat</h2>${form('habits','<input name="t" required placeholder="Aadat ka naam">')}`},
+Kaam(){return `<h2>Kaam</h2>${form('tasks','<input name="t" required placeholder="Kya karna hai?"><input name="date" type="date" aria-label="Tareekh">')}${list(D.tasks,task,'Pehla kaam upar likhein.')}`},
+Kharcha(){return `<h2>Is mahine</h2><div class="total">Rs ${sum(day().slice(0,7))}</div>${form('spend','<input name="t" required placeholder="Kis par?"><input name="a" type="number" min="0" step="any" required placeholder="Raqam">')}${list(D.spend,(s,i)=>`<div class="row"><span>${esc(s.t)}<br><small>${esc(s.date)}</small></span><b>Rs ${Number(s.a).toLocaleString('en-PK')}</b>${del('spend',i)}</div>`,'Abhi koi kharcha nahi.')}`},
+Namaz(){const done=D.namaz?.[day()]||[];return `<h2>Aaj ki namaz</h2><div class="total">${done.length} / 5</div>${['Fajr','Zuhr','Asr','Maghrib','Isha'].map(p=>`<label class="row"><span>${p}</span><input type="checkbox" ${done.includes(p)?'checked':''} onchange="pray('${p}',this.checked)"></label>`).join('')}`},
+Notes(){return `<h2>Notes</h2>${form('notes','<textarea name="t" required placeholder="Note likhein"></textarea>')}${list(D.notes,(n,i)=>`<div class="row"><span>${esc(n.t)}</span>${del('notes',i)}</div>`,'Abhi koi note nahi.')}`},
+Settings(){return `<h2>Rang</h2><button onclick="toggle()">Light / Dark badlein</button><h2>Backup</h2><p>Ye text copy karke mehfooz jagah rakhein. Wapas lane ke liye yahan paste karein.</p><textarea id="b">${esc(JSON.stringify(D))}</textarea><div class="add"><button onclick="copy()">Copy karein</button><button class="go" onclick="restore(this)">Backup wapas layein</button></div><p id="m"></p>`}};
+function draw(s){if(s)save();if(D.theme=='dark'||D.theme=='light')document.documentElement.dataset.theme=D.theme;
+v.innerHTML=(msg?`<p role="alert">${msg}</p>`:'')+views[tab]();
+n.innerHTML=Object.keys(views).map(k=>`<button ${k==tab?'aria-current="page"':''} onclick="tab='${k}';draw()">${k}</button>`).join('')}
+function pray(p,on){D.namaz=D.namaz||{};const a=(D.namaz[day()]||[]).filter(x=>x!=p);if(on)a.push(p);D.namaz[day()]=a;draw(1)}
+function toggle(){const dark=D.theme?D.theme=='dark':matchMedia('(prefers-color-scheme:dark)').matches;D.theme=dark?'light':'dark';draw(1)}
+function add(e,k){e.preventDefault();const o=Object.fromEntries(new FormData(e.target));if(!o.t.trim())return;if(k=='spend'){o.a=Number(o.a);o.date=day()}if(k=='habits'){o.d=[];D[k].push(o)}else D[k].unshift(o);draw(1)}
+function rm(k,i){D[k].splice(i,1);draw(1)}
+function mark(i,on){const h=D.habits[i];h.d=h.d.filter(x=>x!=day());if(on)h.d.push(day());draw(1)}
+function copy(){b.select();const no=()=>m.textContent='Text ko daba kar khud copy karein.';navigator.clipboard?navigator.clipboard.writeText(b.value).then(()=>m.textContent='Copy ho gaya.',no):no()}
+function restore(btn){if(!btn.dataset.s){btn.dataset.s=1;btn.textContent='Purana data badlega. Dobara dabayein';return}
+try{const x=JSON.parse(b.value);if(!valid(x))throw 0;D=x;draw(1)}catch(e){m.textContent='Ye backup theek nahi. Poora text paste karein.'}}
+draw();
+</script>
+</body>
+</html>
