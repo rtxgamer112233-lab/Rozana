@@ -18,6 +18,8 @@ jobs:
         run: |
           mkdir -p a/app/src/main/assets a/app/src/main/java/com/rozana/app
           cp index.html a/app/src/main/assets/
+          mkdir -p a/app/src/main/res/drawable-nodpi
+          cp icon.png a/app/src/main/res/drawable-nodpi/icon.png
           cat > a/settings.gradle <<'X'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
@@ -28,40 +30,152 @@ jobs:
           android {
             namespace 'com.rozana.app'
             compileSdk 34
-            defaultConfig { applicationId 'com.rozana.app'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
+            defaultConfig { applicationId 'com.rozana.app'; minSdk 29; targetSdk 34; versionCode 1; versionName '1.0' }
           }
           X
           cat > a/app/src/main/AndroidManifest.xml <<'X'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-            <application android:label="Rozana" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+            <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+            <application android:icon="@drawable/icon" android:label="Rozana" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|uiMode|keyboardHidden">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN"/>
                   <category android:name="android.intent.category.LAUNCHER"/>
                 </intent-filter>
               </activity>
+              <receiver android:name=".Reminder" android:exported="false">
+                <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
+              </receiver>
+              <receiver android:name=".Remind" android:exported="false">
+                <intent-filter>
+                  <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                  <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                </intent-filter>
+              </receiver>
             </application>
           </manifest>
           X
           cat > a/app/src/main/java/com/rozana/app/MainActivity.java <<'X'
           package com.rozana.app;
-          import android.app.Activity;
-          import android.os.Bundle;
-          import android.webkit.WebView;
+          import android.app.*;
+          import android.content.*;
+          import android.net.Uri;
+          import android.os.*;
+          import android.provider.MediaStore;
+          import android.webkit.*;
           public class MainActivity extends Activity {
+            WebView w;
             @Override protected void onCreate(Bundle b) {
               super.onCreate(b);
-              WebView w = new WebView(this);
+              w = new WebView(this);
               w.getSettings().setJavaScriptEnabled(true);
               w.getSettings().setDomStorageEnabled(true);
+              w.addJavascriptInterface(this, "App");
               setContentView(w);
               w.loadUrl("file:///android_asset/index.html");
+              Remind.channel(this);
+              if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+            }
+            @JavascriptInterface public void sync(boolean on, int h, String tasks) {
+              SharedPreferences p = Remind.prefs(this);
+              boolean changed = on != p.getBoolean("on", true) || h != p.getInt("h", 1) || p.getLong("next", 0) < System.currentTimeMillis();
+              p.edit().putBoolean("on", on).putInt("h", h).putString("tasks", tasks).commit();
+              if (changed) Remind.schedule(this);
+            }
+            @JavascriptInterface public void test() { Remind.show(this, true); }
+            @JavascriptInterface public void pick() {
+              startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("audio/*"), 2);
+            }
+            @Override protected void onActivityResult(int req, int res, Intent d) {
+              if (req != 2 || res != RESULT_OK || d == null) return;
+              try {
+                Uri from = d.getData();
+                String name = "rozana_" + System.currentTimeMillis();
+                try (android.database.Cursor q = getContentResolver().query(from, new String[]{"_display_name"}, null, null, null)) {
+                  if (q != null && q.moveToFirst()) name = q.getString(0);
+                }
+                ContentValues v = new ContentValues();
+                v.put("_display_name", "rozana_" + System.currentTimeMillis());
+                v.put("mime_type", getContentResolver().getType(from));
+                v.put("relative_path", "Notifications/");
+                v.put("is_notification", 1);
+                Uri to = getContentResolver().insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v);
+                try (java.io.InputStream in = getContentResolver().openInputStream(from);
+                     java.io.OutputStream out = getContentResolver().openOutputStream(to)) {
+                  byte[] buf = new byte[8192];
+                  for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                }
+                NotificationManager m = getSystemService(NotificationManager.class);
+                m.deleteNotificationChannel(Remind.channel(this));
+                String id = "kaam" + System.currentTimeMillis();
+                NotificationChannel ch = new NotificationChannel(id, "Kaam", NotificationManager.IMPORTANCE_HIGH);
+                ch.setSound(to, new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build());
+                m.createNotificationChannel(ch);
+                Remind.prefs(this).edit().putString("ch", id).apply();
+                w.evaluateJavascript("picked(" + org.json.JSONObject.quote(name) + ")", null);
+              } catch (Exception e) {
+                android.widget.Toast.makeText(this, "Ye audio nahi lag saka", android.widget.Toast.LENGTH_LONG).show();
+              }
             }
           }
           X
+          cat > a/app/src/main/java/com/rozana/app/Remind.java <<'X'
+          package com.rozana.app;
+          import android.app.*;
+          import android.content.*;
+          import android.graphics.BitmapFactory;
+          public class Remind extends BroadcastReceiver {
+            static SharedPreferences prefs(Context c) { return c.getSharedPreferences("r", 0); }
+            static void schedule(Context c) {
+              SharedPreferences p = prefs(c);
+              AlarmManager a = c.getSystemService(AlarmManager.class);
+              PendingIntent i = PendingIntent.getBroadcast(c, 1, new Intent(c, Remind.class), PendingIntent.FLAG_IMMUTABLE);
+              a.cancel(i);
+              if (!p.getBoolean("on", true)) return;
+              long next = System.currentTimeMillis() + p.getInt("h", 1) * 3600000L;
+              p.edit().putLong("next", next).apply();
+              a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, i);
+            }
+            static String channel(Context c) {
+              String id = prefs(c).getString("ch", "kaam");
+              NotificationManager m = c.getSystemService(NotificationManager.class);
+              if (m.getNotificationChannel(id) == null)
+                m.createNotificationChannel(new NotificationChannel(id, "Kaam", NotificationManager.IMPORTANCE_HIGH));
+              return id;
+            }
+            static void show(Context c, boolean test) {
+              String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+              StringBuilder b = new StringBuilder();
+              int n = 0;
+              for (String line : prefs(c).getString("tasks", "").split("\n")) {
+                String[] x = line.split("\t", 2);
+                if (x.length == 2 && x[0].compareTo(today) <= 0) { b.append("• ").append(x[1]).append("\n"); n++; }
+              }
+              if (n == 0 && !test) return;
+              PendingIntent open = PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+              c.getSystemService(NotificationManager.class).notify(1, new Notification.Builder(c, channel(c))
+                .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                .setLargeIcon(BitmapFactory.decodeResource(c.getResources(), R.drawable.ic))
+                .setContentTitle(n + " kaam baqi hain")
+                .setContentText(b.toString().replace("\n", "  "))
+                .setStyle(new Notification.BigTextStyle().bigText(b.toString()))
+                .setContentIntent(open).setAutoCancel(true).build());
+            }
+            @Override public void onReceive(Context c, Intent i) {
+              if (!Intent.ACTION_BOOT_COMPLETED.equals(i.getAction()) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) show(c, false);
+              schedule(c);
+            }
+          }
+          X
+          mkdir -p a/app/src/main/res/drawable-nodpi
+          cp icon.png a/app/src/main/res/drawable-nodpi/ic.png
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: rozana-key
       - run: gradle -p a assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: rozana-apk
           path: a/app/build/outputs/apk/debug/app-debug.apk
-
